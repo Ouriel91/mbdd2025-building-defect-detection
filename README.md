@@ -12,6 +12,15 @@ The dataset used is MBDD2025, which contains UAV images annotated for five defec
 - Corrosion
 - Bulge
 
+Building structure types (6):
+
+- Steel structure
+- Wooden structure
+- Masonry structure
+- Brick and wood structure
+- Brick concrete structure
+- Reinforced concrete structure
+
 The main task is multi-class object detection.
 
 For each image, the model should predict:
