@@ -8,6 +8,8 @@
 
 A complete end-to-end Computer Vision project for **multi-class building defect detection** using **YOLOv8**, **Transfer Learning**, and **Fine-Tuning** on the **MBDD2025** UAV dataset.
 
+This repository presents a complete machine learning workflow for UAV-based building defect detection, from raw dataset validation and preprocessing to model training, evaluation, and controlled experimentation.
+
 This project is based on the **MBDD2025** dataset introduced by **Q. Zha et al., _A dataset of building surface defects collected by UAVs for machine learning-based detection_ (Scientific Data, 2025)**.
 
 📄 **Reference Paper:** https://www.nature.com/articles/s41597-025-06318-5
@@ -207,6 +209,8 @@ Evaluation metrics include:
 
 The notebook also presents qualitative prediction examples together with detailed error analysis.
 
+The controlled experiment showed that increasing the input image resolution from **640×640** to **960×960** consistently improved Recall, mAP50, mAP50-95, and the AP50-95 of the Crack class, while introducing the expected increase in inference time.
+
 ---
 
 # 🧪 Controlled Experiment
@@ -266,9 +270,11 @@ The resulting analysis complements the original benchmark by providing additiona
 > **Note:** Training checkpoints, experiment outputs, and pretrained weights are **not included** in this repository in order to keep it lightweight. During execution, the notebook automatically creates the required project directories in Google Drive, downloads the dataset, trains the model, and generates all checkpoints, logs, metrics, and figures.
 
 > **Pretrained checkpoints:** The notebook is fully reproducible and can be executed from scratch. However, if you would like to reproduce the reported results without retraining, the trained model checkpoints used in this project are available upon request.
-```
+
+> **Need the trained checkpoints?** Feel free to contact me through GitHub if you would like access to the trained models used in this project or have any questions regarding the implementation.
 
 ---
+
 
 # 🚀 Getting Started
 
@@ -288,7 +294,7 @@ Open
 project_2_MBDD2025_Building_Defect_Detection.ipynb
 ```
 
-using **Google Colab**.
+using **Google Colab** link inside the notebook (with text Open in Colab).
 
 ---
 
@@ -297,6 +303,8 @@ using **Google Colab**.
 The notebook automatically creates the required project folders if they do not already exist.
 
 Previously trained experiment folders are automatically reused when available.
+
+If the pretrained checkpoints are available, the notebook can resume from the saved models, allowing you to reproduce the reported results without repeating the full training process.
 
 ---
 
@@ -363,16 +371,6 @@ Potential future improvements include:
 
 ---
 
-# 📚 References
-
-### Dataset
-
-MBDD2025 Building Defects Dataset
-
-https://www.kaggle.com/datasets/mennamahmoudd/mbdd2025-building-defects
-
----
-
 ### Reference Paper
 
 Q. Zha et al.
@@ -381,8 +379,20 @@ Q. Zha et al.
 
 Scientific Data, 2025.
 
-https://www.nature.com/articles/s41597-025-06318-5
+Link: https://www.nature.com/articles/s41597-025-06318-5
+
 ---
+
+# 📚 References
+
+### Dataset
+
+MBDD2025 Building Defects Dataset
+
+Link: https://www.kaggle.com/datasets/mennamahmoudd/mbdd2025-building-defects
+
+---
+
 
 # 🙏 Acknowledgments
 
