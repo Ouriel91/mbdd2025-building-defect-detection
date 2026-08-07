@@ -8,7 +8,27 @@
 
 A complete end-to-end Computer Vision project for **multi-class building defect detection** using **YOLOv8**, **Transfer Learning**, and **Fine-Tuning** on the **MBDD2025** UAV dataset.
 
-This project reproduces, evaluates, and extends the experiments presented in **Q. Zha et al., _A dataset of building surface defects collected by UAVs for machine learning-based detection_ (Scientific Data, 2025)**. It implements a complete object detection pipeline, including dataset validation, exploratory data analysis, transfer learning, model evaluation, error analysis, and a controlled experiment investigating the effect of input image resolution on detection performance.
+This project is based on the **MBDD2025** dataset introduced by **Q. Zha et al., _A dataset of building surface defects collected by UAVs for machine learning-based detection_ (Scientific Data, 2025)**.
+
+📄 **Reference Paper:** https://www.nature.com/articles/s41597-025-06318-5
+
+📦 **Dataset:** https://www.kaggle.com/datasets/mennamahmoudd/mbdd2025-building-defects
+
+Rather than simply training a pretrained detector, this project develops a complete and reproducible object detection pipeline from raw annotations to final evaluation.
+
+The work includes:
+
+- Automatic dataset validation and integrity checking
+- Exploratory Data Analysis (EDA) of more than **14,000 UAV images** and **57,000 annotated defects**
+- Pascal VOC to YOLO annotation conversion
+- Automated Train / Validation / Test split generation
+- Transfer Learning and end-to-end Fine-Tuning of **YOLOv8n**
+- Quantitative evaluation using Precision, Recall, mAP50 and mAP50-95
+- Qualitative prediction visualization and comprehensive error analysis
+- Comparison with the official MBDD2025 benchmark
+- A controlled experiment evaluating the effect of increasing the input image resolution (640 → 960) while keeping all other training parameters unchanged
+
+The controlled experiment demonstrated consistent improvements in **Recall**, **mAP50**, **mAP50-95**, and the **Crack** class AP50-95, while introducing the expected increase in inference time. This provides a practical analysis of the trade-off between detection accuracy and computational efficiency.
 
 ---
 
@@ -239,12 +259,13 @@ The resulting analysis complements the original benchmark by providing additiona
 
 ```text
 .
-│
-├── project_2_MBDD2025_Building_Defect_Detection.ipynb
-├── README.md
-├── figures/
-├── runs/
-└── report/
+├── project_2_MBDD2025_Building_Defect_Detection.ipynb   # Complete end-to-end project notebook
+└── README.md                                            # Project documentation
+```
+
+> **Note:** Training checkpoints, experiment outputs, and pretrained weights are **not included** in this repository in order to keep it lightweight. During execution, the notebook automatically creates the required project directories in Google Drive, downloads the dataset, trains the model, and generates all checkpoints, logs, metrics, and figures.
+
+> **Pretrained checkpoints:** The notebook is fully reproducible and can be executed from scratch. However, if you would like to reproduce the reported results without retraining, the trained model checkpoints used in this project are available upon request.
 ```
 
 ---
@@ -360,6 +381,7 @@ Q. Zha et al.
 
 Scientific Data, 2025.
 
+https://www.nature.com/articles/s41597-025-06318-5
 ---
 
 # 🙏 Acknowledgments
