@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MBDD2025 | Building Defect Detection with YOLOv8</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#101418;
+  --panel:#181e25;
+  --panel2:#1f2731;
+  --line:#2c3642;
+  --text:#e8edf2;
+  --muted:#8b98a5;
+  --gt:#8fe388;        /* ground-truth green */
+  --pred:#ff6b6b;      /* prediction red */
+  --amber:#f5c26b;
+  --blue:#6db3f2;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+  --disp:'Space Grotesk',sans-serif;
+  --body:'Inter',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--body);overflow:hidden}
+.deck{height:100%;position:relative}
+.slide{
+  position:absolute;inset:0;display:none;flex-direction:column;
+  padding:56px 72px 84px;overflow-y:auto;
+}
+.slide.active{display:flex;animation:slidein .45s cubic-bezier(.22,.9,.3,1)}
+@keyframes slidein{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.slide.active{animation:none}.bar-fill{transition:none!important}.modal-box{animation:none!important}}
+
+/* ---------- chrome ---------- */
+.hud{
+  position:fixed;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;
+  justify-content:space-between;padding:0 24px;border-top:1px solid var(--line);
+  background:rgba(16,20,24,.92);backdrop-filter:blur(6px);z-index:50;font-family:var(--mono);font-size:12px;color:var(--muted);
+}
+.hud .nav{display:flex;gap:8px}
+.hud button{
+  background:var(--panel);border:1px solid var(--line);color:var(--text);
+  font-family:var(--mono);font-size:12px;padding:6px 14px;cursor:pointer;border-radius:4px;
+}
+.hud button:hover{border-color:var(--gt)}
+.hud button:focus-visible{outline:2px solid var(--gt);outline-offset:2px}
+.progress{position:fixed;top:0;left:0;height:3px;background:var(--gt);z-index:60;transition:width .3s ease}
+.counter b{color:var(--gt)}
+
+/* ---------- bounding-box signature ---------- */
+.bbox{position:relative;border:1.5px solid var(--gt);border-radius:2px;padding:22px 26px}
+.bbox::before,.bbox::after,
+.bbox .c::before,.bbox .c::after{
+  content:'';position:absolute;width:14px;height:14px;border:2.5px solid var(--gt);
+}
+.bbox::before{top:-2px;left:-2px;border-right:0;border-bottom:0}
+.bbox::after{top:-2px;right:-2px;border-left:0;border-bottom:0}
+.bbox .c::before{bottom:-2px;left:-2px;border-right:0;border-top:0}
+.bbox .c::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
+.bbox.red{border-color:var(--pred);border-style:dashed}
+.bbox.red::before,.bbox.red::after,.bbox.red .c::before,.bbox.red .c::after{border-color:var(--pred)}
+.tag{
+  position:absolute;top:-11px;left:14px;background:var(--gt);color:#0c1310;
+  font-family:var(--mono);font-size:11px;font-weight:600;padding:2px 8px;border-radius:2px;letter-spacing:.04em;
+}
+.bbox.red .tag{background:var(--pred);color:#1a0d0d}
+
+/* ---------- type ---------- */
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--gt);margin-bottom:14px}
+h1{font-family:var(--disp);font-weight:700;font-size:clamp(38px,5.2vw,64px);line-height:1.05;letter-spacing:-.01em}
+h2{font-family:var(--disp);font-weight:600;font-size:clamp(26px,3.2vw,38px);margin-bottom:6px;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:15px;margin-bottom:28px;max-width:900px}
+p.lead{font-size:17px;line-height:1.6;color:#c7d0d9;max-width:840px}
+
+/* ---------- layout helpers ---------- */
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:1fr 1fr}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g4{grid-template-columns:repeat(4,1fr)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:20px 22px}
+.card h3{font-family:var(--disp);font-size:15px;font-weight:600;margin-bottom:10px;color:var(--text)}
+.card p,.card li{font-size:13.5px;line-height:1.6;color:var(--muted)}
+.card ul{list-style:none}
+.card li{padding-left:16px;position:relative;margin-bottom:6px}
+.card li::before{content:'\25B8';position:absolute;left:0;color:var(--gt)}
+.stat{font-family:var(--mono)}
+.stat .v{font-size:clamp(26px,3vw,40px);font-weight:600;color:var(--text);display:block;line-height:1.1}
+.stat .l{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;margin-top:6px;display:block}
+.stat .v em{font-style:normal;color:var(--gt)}
+kbd{font-family:var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:1px 6px;font-size:11px}
+
+/* clickable stat cards */
+.clickable{cursor:pointer;transition:border-color .15s ease,transform .15s ease;position:relative}
+.clickable:hover{border-color:var(--gt);transform:translateY(-2px)}
+.clickable:focus-visible{outline:2px solid var(--gt);outline-offset:2px}
+.clickable .hint{
+  position:absolute;bottom:8px;right:12px;font-family:var(--mono);font-size:9.5px;
+  color:#4d5a66;letter-spacing:.06em;text-transform:uppercase;
+}
+.clickable:hover .hint{color:var(--gt)}
+
+/* ---------- bar charts ---------- */
+.chart{margin-top:8px}
+.brow{display:grid;grid-template-columns:120px 1fr 78px;align-items:center;gap:12px;margin-bottom:11px}
+.brow .bl{font-family:var(--mono);font-size:12.5px;color:var(--text)}
+.brow .bv{font-family:var(--mono);font-size:12.5px;color:var(--muted);text-align:right}
+.btrack{height:16px;background:var(--panel2);border-radius:3px;overflow:hidden;border:1px solid var(--line)}
+.bar-fill{height:100%;width:0;border-radius:2px;transition:width .9s cubic-bezier(.22,.9,.3,1)}
+.f-gt{background:var(--gt)} .f-pred{background:var(--pred)} .f-amber{background:var(--amber)}
+.f-blue{background:var(--blue)} .f-mut{background:#55636f}
+
+/* ---------- tables ---------- */
+table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:13px}
+th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);font-weight:500}
+td{padding:9px 12px;border-bottom:1px solid #222b34;color:#cfd8e0}
+td.n{text-align:right}th.n{text-align:right}
+tr.hl td{color:var(--gt);font-weight:600}
+tr.bad td{color:var(--pred)}
+.pos{color:var(--gt)} .neg{color:var(--pred)} .warn{color:var(--amber)}
+
+/* ---------- misc ---------- */
+.pill{display:inline-block;font-family:var(--mono);font-size:11px;padding:3px 10px;border:1px solid var(--line);border-radius:99px;color:var(--muted);margin:0 6px 6px 0}
+.pill.g{border-color:var(--gt);color:var(--gt)}
+.pill.r{border-color:var(--pred);color:var(--pred)}
+.toggle{display:inline-flex;border:1px solid var(--line);border-radius:5px;overflow:hidden;margin-bottom:16px}
+.toggle button{background:transparent;border:0;color:var(--muted);font-family:var(--mono);font-size:12px;padding:7px 18px;cursor:pointer}
+.toggle button.on{background:var(--gt);color:#0c1310;font-weight:600}
+.flowline{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin-top:8px}
+.fstep{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);padding:16px 14px;position:relative;margin-right:26px;border-radius:5px}
+.fstep:last-child{margin-right:0}
+.fstep::after{content:'\2192';position:absolute;right:-22px;top:50%;transform:translateY(-50%);color:var(--gt);font-size:16px}
+.fstep:last-child::after{display:none}
+.fstep .fn{font-family:var(--mono);font-size:10px;color:var(--gt);letter-spacing:.1em;margin-bottom:6px}
+.fstep .ft{font-family:var(--disp);font-size:14px;font-weight:600;margin-bottom:5px}
+.fstep .fd{font-size:12px;color:var(--muted);line-height:1.5}
+.split-viz{display:flex;height:44px;border-radius:5px;overflow:hidden;border:1px solid var(--line);font-family:var(--mono);font-size:12px;margin:14px 0 8px}
+.split-viz div{display:flex;align-items:center;justify-content:center;color:#0c1310;font-weight:600}
+.legend{display:flex;gap:18px;font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-top:10px;flex-wrap:wrap}
+.legend span::before{content:'\25A0  ';font-size:13px}
+.lg-gt::before{color:var(--gt)} .lg-pred::before{color:var(--pred)} .lg-amber::before{color:var(--amber)} .lg-blue::before{color:var(--blue)} .lg-mut::before{color:#55636f}
+.footer-note{margin-top:auto;padding-top:22px;font-family:var(--mono);font-size:11.5px;color:#5b6875}
+.two-col{display:grid;grid-template-columns:1.15fr .85fr;gap:26px;align-items:start}
+
+/* ---------- modal ---------- */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(8,11,14,.78);backdrop-filter:blur(4px);
+  z-index:100;display:none;align-items:center;justify-content:center;padding:32px;
+}
+.modal-overlay.open{display:flex}
+.modal-box{
+  position:relative;background:var(--panel);border:1.5px solid var(--gt);border-radius:3px;
+  max-width:680px;width:100%;max-height:82vh;overflow-y:auto;padding:30px 34px 26px;
+  animation:modalin .28s cubic-bezier(.22,.9,.3,1);
+}
+@keyframes modalin{from{opacity:0;transform:scale(.96) translateY(10px)}to{opacity:1;transform:none}}
+.modal-box::before,.modal-box::after,
+.modal-box .mc::before,.modal-box .mc::after{
+  content:'';position:absolute;width:16px;height:16px;border:2.5px solid var(--gt);
+}
+.modal-box::before{top:-2px;left:-2px;border-right:0;border-bottom:0}
+.modal-box::after{top:-2px;right:-2px;border-left:0;border-bottom:0}
+.modal-box .mc::before{bottom:-2px;left:-2px;border-right:0;border-top:0}
+.modal-box .mc::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
+.modal-tag{
+  position:absolute;top:-12px;left:16px;background:var(--gt);color:#0c1310;
+  font-family:var(--mono);font-size:11px;font-weight:600;padding:3px 10px;border-radius:2px;letter-spacing:.05em;
+}
+.modal-title{font-family:var(--disp);font-size:22px;font-weight:600;margin-bottom:4px}
+.modal-sub{font-family:var(--mono);font-size:12px;color:var(--muted);margin-bottom:18px}
+.modal-body p{font-size:13.5px;line-height:1.65;color:#c7d0d9;margin-bottom:12px}
+.modal-body table{margin-bottom:14px}
+.modal-close{
+  position:absolute;top:12px;right:12px;background:var(--panel2);border:1px solid var(--line);
+  color:var(--muted);font-family:var(--mono);font-size:12px;padding:5px 12px;cursor:pointer;border-radius:4px;
+}
+.modal-close:hover{border-color:var(--pred);color:var(--pred)}
+.modal-note{font-family:var(--mono);font-size:11.5px;color:#5b6875;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}
+.mini-split{display:flex;height:26px;border-radius:4px;overflow:hidden;border:1px solid var(--line);font-family:var(--mono);font-size:10.5px;margin:8px 0 14px}
+.mini-split div{display:flex;align-items:center;justify-content:center;color:#0c1310;font-weight:600}
+
+
+
+/* ---------- team ---------- */
+.team{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;max-width:1080px}
+.member{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:26px 24px;text-align:center;transition:border-color .15s ease,transform .15s ease}
+.member:hover{border-color:var(--gt);transform:translateY(-3px)}
+.avatar{
+  width:104px;height:104px;border-radius:50%;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:26px;font-weight:600;color:#0c1310;position:relative;
+  background-size:cover;background-position:center;overflow:visible;
+}
+.avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
+.avatar::after{content:'';position:absolute;inset:-7px;border:1.5px dashed var(--line);border-radius:50%;pointer-events:none}
+.member:hover .avatar::after{border-color:var(--gt)}
+.av-1{box-shadow:0 0 0 2.5px var(--gt)} .av-2{box-shadow:0 0 0 2.5px var(--amber)} .av-3{box-shadow:0 0 0 2.5px var(--blue)}
+.member .mn{font-family:var(--disp);font-size:18px;font-weight:600;margin-bottom:4px}
+.member .mr{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--gt);margin-bottom:14px}
+.member ul{list-style:none;text-align:left}
+.member li{font-size:12.5px;color:var(--muted);line-height:1.55;padding-left:14px;position:relative;margin-bottom:5px}
+.member li::before{content:'\25B8';position:absolute;left:0;color:var(--gt)}
+
+/* ---------- market funnel ---------- */
+.funnel{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.frow{display:grid;grid-template-columns:64px 1fr;gap:14px;align-items:center}
+.frow .fl{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+.fbar{height:40px;border-radius:4px;display:flex;align-items:center;padding:0 16px;font-family:var(--mono);font-size:12px;font-weight:600;color:#0c1310;white-space:nowrap;overflow:hidden}
+
+/* ---------- table of contents ---------- */
+.toc{display:grid;grid-template-columns:1fr 1fr;gap:10px 26px;max-width:1000px}
+.toc-item{
+  display:grid;grid-template-columns:44px 1fr;align-items:baseline;gap:14px;
+  padding:13px 16px;border:1px solid var(--line);border-radius:5px;background:var(--panel);
+  cursor:pointer;transition:border-color .15s ease,transform .15s ease;
+}
+.toc-item:hover{border-color:var(--gt);transform:translateX(4px)}
+.toc-item:focus-visible{outline:2px solid var(--gt);outline-offset:2px}
+.toc-item .tn{font-family:var(--mono);font-size:13px;color:var(--gt);font-weight:600}
+.toc-item .tt{font-family:var(--disp);font-size:15px;font-weight:600;color:var(--text)}
+.toc-item .td{font-size:12px;color:var(--muted);grid-column:2;margin-top:2px;line-height:1.45}
+
+/* ---------- code block ---------- */
+pre.code{
+  background:#0c1014;border:1px solid var(--line);border-radius:5px;
+  font-family:var(--mono);font-size:12px;line-height:1.7;color:#c7d0d9;
+  padding:16px 18px;overflow-x:auto;margin-top:6px;
+}
+pre.code .k{color:var(--pred)} pre.code .s{color:var(--gt)} pre.code .cm{color:#5b6875}
+.gate-chain{display:flex;flex-wrap:wrap;gap:0;align-items:center;margin:6px 0 4px}
+.gate{
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.03em;color:var(--gt);
+  border:1px solid var(--gt);border-radius:3px;padding:6px 10px;background:rgba(143,227,136,.06);
+  position:relative;margin-right:24px;margin-bottom:10px;
+}
+.gate::after{content:'\2192';position:absolute;right:-19px;top:50%;transform:translateY(-50%);color:#55636f}
+.gate:last-child::after{display:none}
+.gate.run{color:var(--amber);border-color:var(--amber);background:rgba(245,194,107,.06)}
+
+
+
+
+@media(max-width:900px){
+  .slide{padding:36px 24px 84px}
+  .g2,.g3,.g4,.two-col,.toc,.team{grid-template-columns:1fr}
+  .brow{grid-template-columns:90px 1fr 64px}
+  .modal-box{padding:24px 20px}
+}
+</style>
+</head>
+<body>
+<div class="progress" id="prog"></div>
+<div class="deck" id="deck">
+
+<!-- ============ SLIDE 1: TITLE ============ -->
+<section class="slide active">
+  <div style="margin:auto;max-width:1000px;width:100%">
+    <div class="eyebrow">Applied Computer Vision &middot; Group Project &middot; Deep Learning Course</div>
+    <div class="bbox" style="padding:44px 48px">
+      <span class="c"></span>
+      <span class="tag">detection &middot; conf 0.98</span>
+      <h1>Building Defect Detection<br>in UAV Imagery</h1>
+      <p class="lead" style="margin-top:18px">Fine-tuning YOLOv8 on <b>MBDD2025</b>: 14,471 drone images of building facades, 57,613 annotated defects, 5 defect classes.</p>
+    </div>
+    <div style="margin-top:26px;display:flex;gap:10px;flex-wrap:wrap">
+      <span class="pill g">crack</span><span class="pill g">leakage</span><span class="pill g">abscission</span><span class="pill g">corrosion</span><span class="pill g">bulge</span>
+      <span class="pill">YOLOv8n &middot; transfer learning</span>
+      <span class="pill">Colab &middot; Tesla T4</span>
+    </div>
+    <div class="footer-note">Navigate with <kbd>&larr;</kbd> <kbd>&rarr;</kbd> or the buttons below. Cards marked "details" open a breakdown.</div>
+  </div>
+</section>
+
+
+
+<!-- ============ SLIDE: TEAM ============ -->
+<section class="slide">
+  <div class="eyebrow">The Team</div>
+  <h2>Three people, one pipeline</h2>
+  <p class="sub">Clear ownership per stage, shared review on every merge. All work versioned in a single GitHub repository.</p>
+  <div class="team">
+    <div class="member">
+      <div class="avatar av-1"><img src="data:image/jpeg;base64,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" alt="Ilia Abramovich"></div>
+      <div class="mn">Ilia Abramovich</div>
+      <div class="mr">CPO &middot; Chief Product Officer</div>
+      <ul>
+        <li>Defined the "product": dataset selection, defect taxonomy, success criteria</li>
+        <li>EDA, metadata tables and annotation quality audit</li>
+        <li>Owns the 116 flagged boxes backlog</li>
+      </ul>
+    </div>
+    <div class="member">
+      <div class="avatar av-2"><img src="data:image/jpeg;base64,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" alt="Ouriel Ohayon"></div>
+      <div class="mn">Ouriel Ohayon</div>
+      <div class="mr">CTO &middot; Chief Technology Officer</div>
+      <ul>
+        <li>Gate-driven pipeline architecture and environment validation</li>
+        <li>YOLOv8n baseline training + imgsz 960 experiment on Colab T4</li>
+        <li>Keeper of the GitHub repo and the random seed (42)</li>
+      </ul>
+    </div>
+    <div class="member">
+      <div class="avatar av-3"><img src="data:image/jpeg;base64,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" alt="Sagi Bondarenko"></div>
+      <div class="mn">Sagi Bondarenko</div>
+      <div class="mr">CMO &middot; Chief Marketing Officer</div>
+      <ul>
+        <li>Evaluation, paper benchmarking and error analysis</li>
+        <li>Market research: TAM, competitors, the SiteAware wedge</li>
+        <li>This deck, and the claim that 0.882 mAP50 "is basically a Series A"</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card" style="margin-top:22px;max-width:1080px">
+    <p style="font-family:var(--mono);font-size:12px">Pre-seed funding: one free Colab T4 &middot; Working agreement: every readiness gate reviewed by a second member &middot; GitHub: <span class="pos">github.com/Ouriel91/mbdd2025-building-defect-detection</span></p>
+  </div>
+</section>
+
+<!-- ============ SLIDE 2: AGENDA ============ -->
+<section class="slide">
+  <div class="eyebrow">Agenda</div>
+  <h2>What we'll cover</h2>
+  <p class="sub">Ten minutes, end to end: data, engineering, results, and what comes next. Click any item to jump.</p>
+  <div class="toc">
+    <div class="toc-item" data-goto="3" tabindex="0" role="button"><span class="tn">01</span><span class="tt">Problem &amp; Dataset</span><span class="td">MBDD2025: 14,471 UAV images, 5 defect classes</span></div>
+    <div class="toc-item" data-goto="4" tabindex="0" role="button"><span class="tn">02</span><span class="tt">Exploratory Data Analysis</span><span class="td">Imbalance 11.25x, dense scenes, small objects</span></div>
+    <div class="toc-item" data-goto="5" tabindex="0" role="button"><span class="tn">03</span><span class="tt">Split &amp; Label Verification</span><span class="td">70/20/10 seed 42, XML vs YOLO parity at IoU 1.0</span></div>
+    <div class="toc-item" data-goto="6" tabindex="0" role="button"><span class="tn">04</span><span class="tt">Pipeline</span><span class="td">Five gated stages from raw data to training</span></div>
+    <div class="toc-item" data-goto="7" tabindex="0" role="button"><span class="tn">05</span><span class="tt">Code Architecture</span><span class="td">Readiness gates, idempotency, fail-fast design</span></div>
+    <div class="toc-item" data-goto="8" tabindex="0" role="button"><span class="tn">06</span><span class="tt">Baseline Training</span><span class="td">YOLOv8n fine-tuning, 100 epochs on T4</span></div>
+    <div class="toc-item" data-goto="9" tabindex="0" role="button"><span class="tn">07</span><span class="tt">Results</span><span class="td">mAP50 0.88 test, matches the published paper</span></div>
+    <div class="toc-item" data-goto="10" tabindex="0" role="button"><span class="tn">08</span><span class="tt">Per-Class Analysis</span><span class="td">Bulge strongest, crack the hard case</span></div>
+    <div class="toc-item" data-goto="11" tabindex="0" role="button"><span class="tn">09</span><span class="tt">Error Analysis</span><span class="td">Small objects, dense scenes, prioritized fixes</span></div>
+    <div class="toc-item" data-goto="12" tabindex="0" role="button"><span class="tn">10</span><span class="tt">Controlled Experiment</span><span class="td">imgsz 640 vs 960, one variable changed</span></div>
+    <div class="toc-item" data-goto="13" tabindex="0" role="button"><span class="tn">11</span><span class="tt">Market Opportunity</span><span class="td">$18B+ drone inspection TAM, SiteAware and the Israeli landscape</span></div>
+    <div class="toc-item" data-goto="14" tabindex="0" role="button"><span class="tn">12</span><span class="tt">Conclusions</span><span class="td">Takeaways and future work</span></div>
+  </div>
+</section>
+
+<!-- ============ SLIDE 2: PROBLEM & DATASET ============ -->
+<section class="slide">
+  <div class="eyebrow">01 &middot; The Problem</div>
+  <h2>Manual facade inspection doesn't scale</h2>
+  <p class="sub">UAVs capture thousands of frames per building. The bottleneck is finding the defects, so we train an object detector to localize and classify five structural defect types.</p>
+  <div class="grid g4">
+    <div class="card stat clickable" data-modal="images" tabindex="0" role="button" aria-label="Open image breakdown"><span class="v" data-count="14471">0</span><span class="l">UAV images</span><span class="hint">details +</span></div>
+    <div class="card stat clickable" data-modal="objects" tabindex="0" role="button" aria-label="Open object breakdown"><span class="v" data-count="57613">0</span><span class="l">Annotated objects</span><span class="hint">details +</span></div>
+    <div class="card stat clickable" data-modal="classes" tabindex="0" role="button" aria-label="Open class breakdown"><span class="v">5</span><span class="l">Defect classes</span><span class="hint">details +</span></div>
+    <div class="card stat clickable" data-modal="resolution" tabindex="0" role="button" aria-label="Open resolution breakdown"><span class="v">1280&times;720</span><span class="l">Primary resolution (97.5%)</span><span class="hint">details +</span></div>
+  </div>
+  <div class="grid g2" style="margin-top:18px">
+    <div class="card">
+      <h3>Dataset: MBDD2025 (Kaggle)</h3>
+      <ul>
+        <li>Pascal VOC XML + YOLO TXT annotations, fully paired (14,471 / 14,471 / 14,471)</li>
+        <li>Overlapping UAV flight imagery of building facades (Hefei)</li>
+        <li>Published paper baseline available for benchmarking</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Task definition</h3>
+      <ul>
+        <li>Multi-class object detection (bounding boxes + labels)</li>
+        <li>Transfer learning from a pretrained backbone, per course requirements</li>
+        <li>Reproducible pipeline: fixed seed, validated split, versioned artifacts</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SLIDE 3: EDA ============ -->
+<section class="slide">
+  <div class="eyebrow">02 &middot; Exploratory Data Analysis</div>
+  <h2>The data is imbalanced, dense, and small</h2>
+  <p class="sub">Three characteristics drove every downstream decision.</p>
+  <div class="two-col">
+    <div class="card">
+      <h3>Object count per class: imbalance ratio 11.25&times;</h3>
+      <div class="chart" id="ch-classes">
+        <div class="brow"><span class="bl">abscission</span><div class="btrack"><div class="bar-fill f-gt" data-w="100"></div></div><span class="bv">22,702</span></div>
+        <div class="brow"><span class="bl">crack</span><div class="btrack"><div class="bar-fill f-gt" data-w="75"></div></div><span class="bv">17,044</span></div>
+        <div class="brow"><span class="bl">corrosion</span><div class="btrack"><div class="bar-fill f-gt" data-w="40.6"></div></div><span class="bv">9,207</span></div>
+        <div class="brow"><span class="bl">leakage</span><div class="btrack"><div class="bar-fill f-gt" data-w="29.3"></div></div><span class="bv">6,642</span></div>
+        <div class="brow"><span class="bl">bulge</span><div class="btrack"><div class="bar-fill f-pred" data-w="8.9"></div></div><span class="bv">2,018</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="card clickable" data-modal="density" tabindex="0" role="button" style="margin-bottom:18px">
+        <h3>Density</h3>
+        <p><b class="pos">71.7%</b> of images contain multiple objects &middot; median 2, max <b>84</b> objects per image &middot; only 16.6% mix classes</p>
+        <span class="hint">details +</span>
+      </div>
+      <div class="card clickable" data-modal="scale" tabindex="0" role="button">
+        <h3>Scale</h3>
+        <p>Median bbox occupies just <b class="warn">1.15%</b> of the frame. Cracks are thin and elongated (aspect ratios up to 48.9), a known hard case for detectors.</p>
+        <span class="hint">details +</span>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <h3>Annotation quality gate</h3>
+    <p>Automated validation flagged <b class="warn">116 boxes</b> extending slightly beyond image boundaries (out of 57,613, i.e. 0.2%). Documented for review, not silently corrected. All other geometric checks passed: no inverted boxes, no zero-area, no duplicates.</p>
+  </div>
+</section>
+
+<!-- ============ SLIDE 4: SPLIT & LABEL VALIDATION ============ -->
+<section class="slide">
+  <div class="eyebrow">03 &middot; Split &amp; Label Verification</div>
+  <h2>Reproducible split, verified labels</h2>
+  <p class="sub">Image-level 70/20/10 split (seed 42, sorted IDs) matching the paper's protocol. Every object inherits its image's split.</p>
+  <div class="split-viz">
+    <div style="width:70%;background:var(--gt)">train &middot; 10,129</div>
+    <div style="width:20%;background:var(--amber)">val &middot; 2,894</div>
+    <div style="width:10%;background:var(--blue);color:#0c1310">test &middot; 1,448</div>
+  </div>
+  <p style="font-family:var(--mono);font-size:12px;color:var(--muted);margin-bottom:18px">Per-class object share stays within &plusmn;1.2% of 70/20/10 across all five classes &middot; class coverage COMPLETE in every split &middot; zero overlap between splits</p>
+  <div class="grid g3">
+    <div class="card">
+      <h3>XML &harr; YOLO parity</h3>
+      <ul>
+        <li>Object counts match on all 14,471 images (max diff 0)</li>
+        <li>0 parsing issues, 0 coordinate violations</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Class-ID mapping, verified from evidence</h3>
+      <ul>
+        <li>Derived from 12,064 single-class images, 100% agreement</li>
+        <li>0&rarr;crack &middot; 1&rarr;leakage &middot; 2&rarr;abscission &middot; 3&rarr;corrosion &middot; 4&rarr;bulge</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Geometric agreement</h3>
+      <ul>
+        <li>293 stratified sample images, 1,191 box pairs matched</li>
+        <li>Mean IoU <b class="pos">1.000</b> &middot; class agreement <b class="pos">100%</b></li>
+      </ul>
+    </div>
+  </div>
+  <div class="card" style="margin-top:18px;border-color:var(--gt)">
+    <p style="font-family:var(--mono);color:var(--gt)">&#10003; RESULT: READY. YOLO annotations passed all automated quality gates before any training was allowed to run.</p>
+  </div>
+</section>
+
+<!-- ============ SLIDE 5: PIPELINE ============ -->
+<section class="slide">
+  <div class="eyebrow">04 &middot; Engineering the Pipeline</div>
+  <h2>Gate-driven pipeline: nothing trains until checks pass</h2>
+  <p class="sub">Each stage asserts the previous stage's readiness flag. A deliberate design choice for reproducibility on ephemeral Colab runtimes.</p>
+  <div class="flowline">
+    <div class="fstep"><div class="fn">STAGE 1</div><div class="ft">EDA + Validation</div><div class="fd">Metadata tables, annotation audit, 116 flags</div></div>
+    <div class="fstep"><div class="fn">STAGE 2</div><div class="ft">Split Manifest</div><div class="fd">70/20/10, seed 42, integrity asserts</div></div>
+    <div class="fstep"><div class="fn">STAGE 3</div><div class="ft">Symlink Dataset</div><div class="fd">Ultralytics layout without duplicating 2.3 GB</div></div>
+    <div class="fstep"><div class="fn">STAGE 4</div><div class="ft">Smoke Test</div><div class="fd">1 epoch &middot; 5% data, verifies full train loop</div></div>
+    <div class="fstep"><div class="fn">STAGE 5</div><div class="ft">Baseline Train</div><div class="fd">Checkpoints persisted to Google Drive</div></div>
+  </div>
+  <div class="grid g3" style="margin-top:22px">
+    <div class="card"><h3>Environment</h3><p>Colab &middot; Tesla T4 (14.6 GB) &middot; PyTorch 2.11 &middot; Ultralytics 8.4 &middot; AMP enabled</p></div>
+    <div class="card"><h3>Resilience</h3><p>Resume-from-checkpoint logic, save every 5 epochs, OOM fallback instructions baked into the code</p></div>
+    <div class="card"><h3>Source of truth</h3><p>split_manifest CSV drives everything. dataset.yaml, symlinks, and evaluation all cross-check against it</p></div>
+  </div>
+</section>
+
+
+<!-- ============ SLIDE: CODE ARCHITECTURE ============ -->
+<section class="slide">
+  <div class="eyebrow">05 &middot; Code Architecture</div>
+  <h2>Built like software, not like a script</h2>
+  <p class="sub">Long GPU jobs on ephemeral Colab runtimes fail in expensive ways. The notebook is architected so it cannot get stuck in a half-broken state: every stage publishes a readiness flag, and the next stage refuses to start without it.</p>
+  <div class="card" style="margin-bottom:18px">
+    <h3>The gate chain: boolean contracts between sections</h3>
+    <div class="gate-chain">
+      <span class="gate">YOLO_LABELS_READY_FOR_TRAINING</span>
+      <span class="gate">YOLO_DATASET_STRUCTURE_READY</span>
+      <span class="gate">YOLO_DATASET_YAML_READY</span>
+      <span class="gate run">TRAINING_ENVIRONMENT_READY</span>
+      <span class="gate">TRAINING_PIPELINE_VERIFIED</span>
+      <span class="gate">BASELINE_TRAINING_COMPLETED</span>
+    </div>
+    <p>A failed check surfaces immediately with a named reason, instead of 3 hours into training. Section 21 (highlighted) is the environment gate:</p>
+    <pre class="code"><span class="cm"># Section 21: environment gate, runs before any training is allowed</span>
+<span class="k">assert</span> YOLO_DATASET_YAML_READY, <span class="s">"dataset.yaml must pass Section 20 validation first."</span>
+<span class="k">assert</span> torch.cuda.is_available(), <span class="s">"GPU training is required. Runtime &gt; Change runtime type &gt; GPU."</span>
+<span class="cm"># + import-or-install Ultralytics, verify VRAM (14.56 GB T4), re-parse dataset.yaml paths</span></pre>
+  </div>
+  <div class="grid g4">
+    <div class="card">
+      <h3>Environment gate (Sec. 21)</h3>
+      <p>Confirms CUDA + GPU, reports VRAM, imports or installs PyTorch/Ultralytics, and re-validates dataset.yaml linkage. The runtime is proven fit before a single batch runs.</p>
+    </div>
+    <div class="card">
+      <h3>Idempotent re-runs</h3>
+      <p>Cached metadata CSVs with FORCE_REBUILD flags, symlinks that are created-or-validated (never blindly overwritten), and dataset.yaml compared before rewrite. Re-running a cell is always safe.</p>
+    </div>
+    <div class="card">
+      <h3>Failure handling</h3>
+      <p>OOM is caught with an actionable message (reduce batch to 8), checkpoints save every 5 epochs to Google Drive, and explicit resume / force-new / skip logic survives runtime disconnects.</p>
+    </div>
+    <div class="card">
+      <h3>Single source of truth</h3>
+      <p>split_manifest drives symlinks, dataset.yaml, and evaluation. Every consumer cross-checks against it, so a drifted artifact fails loudly instead of silently corrupting results.</p>
+    </div>
+  </div>
+  <div class="card" style="margin-top:18px;border-color:var(--gt)">
+    <p style="font-family:var(--mono);color:var(--gt)">&#10003; Result: a 5-epoch smoke test (1 epoch, 5% data) validated the full forward/backward/val cycle before committing ~1 GPU-hour to the real run. Zero wasted training runs across the project.</p>
+  </div>
+</section>
+
+<!-- ============ SLIDE 6: TRAINING ============ -->
+<section class="slide">
+  <div class="eyebrow">06 &middot; Baseline Training</div>
+  <h2>YOLOv8n, end-to-end fine-tuning</h2>
+  <p class="sub">Pretrained COCO weights, all layers trainable, default Ultralytics augmentation. 100 epochs completed (patience 10 never triggered a stop before the end).</p>
+  <div class="two-col">
+    <div class="card">
+      <h3>Configuration</h3>
+      <table>
+        <tr><td>Backbone</td><td class="n">YOLOv8n &middot; 3.01M params &middot; 8.2 GFLOPs</td></tr>
+        <tr><td>Init</td><td class="n">yolov8n.pt (COCO pretrained)</td></tr>
+        <tr><td>Epochs / patience</td><td class="n">100 / 10</td></tr>
+        <tr><td>Image size / batch</td><td class="n">640 / 16</td></tr>
+        <tr><td>Optimizer</td><td class="n">AdamW (auto) &middot; lr 0.00111</td></tr>
+        <tr><td>Seed</td><td class="n">42 &middot; deterministic</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Augmentation (train-time, dynamic)</h3>
+      <ul>
+        <li>Mosaic p=1.0 &middot; horizontal flip p=0.5</li>
+        <li>HSV jitter (h 0.015, s 0.7, v 0.4)</li>
+        <li>Scale &plusmn;0.5 &middot; translate &plusmn;0.1 &middot; random erasing p=0.4</li>
+        <li>No rotation/shear: facades are gravity-aligned</li>
+      </ul>
+      <h3 style="margin-top:16px">Training trajectory</h3>
+      <p>mAP50: <span class="neg">0.251</span> (epoch 1) &rarr; <span class="pos">0.864</span> (epoch 100) &middot; losses converged smoothly, no divergence between train and val curves</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SLIDE 7: RESULTS ============ -->
+<section class="slide">
+  <div class="eyebrow">07 &middot; Results</div>
+  <h2>Baseline matches the published benchmark</h2>
+  <div class="toggle" role="tablist">
+    <button class="on" onclick="showMetrics('test',this)">Held-out test</button>
+    <button onclick="showMetrics('val',this)">Validation</button>
+    <button onclick="showMetrics('paper',this)">vs. Paper</button>
+  </div>
+  <div class="grid g4" id="metric-cards">
+    <div class="card stat bbox clickable" data-modal="m-precision" tabindex="0" role="button" style="border-width:1px"><span class="c"></span><span class="tag" id="mt-tag">test split</span><span class="v" id="m-p">0.882</span><span class="l">Precision</span><span class="hint">details +</span></div>
+    <div class="card stat clickable" data-modal="m-recall" tabindex="0" role="button"><span class="v" id="m-r">0.820</span><span class="l">Recall</span><span class="hint">details +</span></div>
+    <div class="card stat clickable" data-modal="m-map50" tabindex="0" role="button"><span class="v" id="m-50">0.882</span><span class="l">mAP50</span><span class="hint">details +</span></div>
+    <div class="card stat clickable" data-modal="m-map95" tabindex="0" role="button"><span class="v" id="m-95">0.489</span><span class="l">mAP50-95</span><span class="hint">details +</span></div>
+  </div>
+  <div class="grid g2" style="margin-top:18px">
+    <div class="card">
+      <h3>Generalization check: val vs. test</h3>
+      <p>All four metrics differ by <b class="pos">&lt; 0.02</b> between validation and held-out test. Test is marginally <i>higher</i>. No overfitting signal, the split strategy holds.</p>
+    </div>
+    <div class="card">
+      <h3>vs. MBDD2025 paper (validation)</h3>
+      <table>
+        <tr><th>Metric</th><th class="n">Ours</th><th class="n">Paper</th><th class="n">&Delta;</th></tr>
+        <tr><td>Precision</td><td class="n">0.869</td><td class="n">0.858</td><td class="n pos">+0.011</td></tr>
+        <tr><td>mAP50</td><td class="n">0.864</td><td class="n">0.867</td><td class="n">&minus;0.003</td></tr>
+        <tr><td>mAP50-95</td><td class="n">0.472</td><td class="n">0.486</td><td class="n">&minus;0.014</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="card clickable" data-modal="inference" tabindex="0" role="button" style="margin-top:18px">
+    <h3>Inference speed (T4, single image, imgsz 640)</h3>
+    <p style="font-family:var(--mono)">mean <b class="pos">16.9 ms</b> &middot; median 17.0 ms &middot; <b class="pos">59 img/s</b>. Real-time capable for drone-stream processing</p>
+    <span class="hint">details +</span>
+  </div>
+</section>
+
+<!-- ============ SLIDE 8: PER-CLASS ============ -->
+<section class="slide">
+  <div class="eyebrow">08 &middot; Per-Class Analysis</div>
+  <h2>Crack is the hard class</h2>
+  <p class="sub">Test AP50-95 by class. Click a bar's row to see why.</p>
+  <div class="two-col">
+    <div class="card">
+      <div class="chart">
+        <div class="brow rowsel" data-k="bulge"><span class="bl">bulge</span><div class="btrack"><div class="bar-fill f-gt" data-w="100"></div></div><span class="bv">0.601</span></div>
+        <div class="brow rowsel" data-k="leakage"><span class="bl">leakage</span><div class="btrack"><div class="bar-fill f-gt" data-w="95.4"></div></div><span class="bv">0.574</span></div>
+        <div class="brow rowsel" data-k="corrosion"><span class="bl">corrosion</span><div class="btrack"><div class="bar-fill f-amber" data-w="77.7"></div></div><span class="bv">0.467</span></div>
+        <div class="brow rowsel" data-k="abscission"><span class="bl">abscission</span><div class="btrack"><div class="bar-fill f-amber" data-w="73.6"></div></div><span class="bv">0.442</span></div>
+        <div class="brow rowsel" data-k="crack"><span class="bl">crack</span><div class="btrack"><div class="bar-fill f-pred" data-w="59.5"></div></div><span class="bv">0.358</span></div>
+      </div>
+      <div class="legend"><span class="lg-gt">strong (&gt;0.55)</span><span class="lg-amber">mid</span><span class="lg-pred">weakest</span></div>
+    </div>
+    <div class="bbox red" id="class-detail-box">
+      <span class="c"></span><span class="tag" id="cd-tag">crack &middot; AP50-95 0.358</span>
+      <h3 style="font-family:var(--disp);font-size:16px;margin-bottom:10px" id="cd-title">Why crack underperforms</h3>
+      <p style="font-size:13.5px;line-height:1.65;color:#c7d0d9" id="cd-body">Thin, elongated structures (smallest median area, extreme aspect ratios). mAP50 is 0.791, so the model finds cracks, but tight localization at high IoU thresholds fails. 50% of background false-positive confusion involves crack.</p>
+    </div>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <h3>Confusion matrix takeaways</h3>
+    <p>Diagonal is strong (0.87 to 0.98). The dominant error mode is <b class="warn">defect &harr; background</b>: missed detections rather than inter-class confusion. Crack (0.50) and abscission (0.34) lead the background column.</p>
+  </div>
+</section>
+
+<!-- ============ SLIDE 9: ERROR ANALYSIS ============ -->
+<section class="slide">
+  <div class="eyebrow">09 &middot; Error Analysis</div>
+  <h2>Where the model fails, and why</h2>
+  <div class="grid g3">
+    <div class="card">
+      <h3>Small objects</h3>
+      <p>A third of all objects fall in the "small" tercile (median area 0.2% of frame). At imgsz 640, a 1280&times;720 frame is downscaled 2x. Thin cracks lose pixels before the backbone ever sees them.</p>
+    </div>
+    <div class="card">
+      <h3>Dense scenes</h3>
+      <p>34% of images are "dense" (&gt;3 objects, mean 8.2). Qualitative review shows misses cluster in high-density regions where boxes overlap heavily.</p>
+    </div>
+    <div class="card">
+      <h3>Class imbalance</h3>
+      <p>Interestingly, the rarest class (bulge, 2,018 objects) scores <i>highest</i>. Its large, distinctive shape outweighs scarcity. Frequency alone doesn't predict difficulty here.</p>
+    </div>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <h3>Improvement candidates (prioritized)</h3>
+    <table>
+      <tr><th>Observed issue</th><th>Intervention</th><th class="n">Compute cost</th></tr>
+      <tr class="hl"><td>Small objects</td><td>Higher input resolution (640 &rarr; 960)</td><td class="n">High</td></tr>
+      <tr><td>Complex scenes</td><td>Larger model (YOLOv8s/m)</td><td class="n">Medium</td></tr>
+      <tr><td>Class imbalance</td><td>Weighted loss / class balancing</td><td class="n">Low</td></tr>
+      <tr><td>Confidence tuning</td><td>Threshold / IoU sweep</td><td class="n">Very low</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- ============ SLIDE 10: EXPERIMENT ============ -->
+<section class="slide">
+  <div class="eyebrow">10 &middot; Controlled Experiment</div>
+  <h2>Hypothesis: resolution is the bottleneck</h2>
+  <p class="sub">One variable changed, everything else frozen. A proper controlled comparison, not a hyperparameter shotgun.</p>
+  <div class="grid g2">
+    <div class="bbox"><span class="c"></span><span class="tag">baseline</span>
+      <table>
+        <tr><td>Architecture</td><td class="n">YOLOv8n</td></tr>
+        <tr><td>Image size</td><td class="n">640</td></tr>
+        <tr><td>Epochs / batch / seed</td><td class="n">100 / 16 / 42</td></tr>
+        <tr><td>Augmentation</td><td class="n">Default</td></tr>
+      </table>
+    </div>
+    <div class="bbox red"><span class="c"></span><span class="tag">experiment &middot; running</span>
+      <table>
+        <tr><td>Architecture</td><td class="n">YOLOv8n <span style="color:var(--muted)">(same)</span></td></tr>
+        <tr><td>Image size</td><td class="n" style="color:var(--pred);font-weight:600">960 &larr; only change</td></tr>
+        <tr><td>Epochs / batch / seed</td><td class="n">100 / 16 / 42 <span style="color:var(--muted)">(same)</span></td></tr>
+        <tr><td>Augmentation</td><td class="n">Default <span style="color:var(--muted)">(same)</span></td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <h3>What we expect to learn</h3>
+    <p>If 960px meaningfully lifts crack and abscission AP while bulge and leakage stay flat, the small-object hypothesis is confirmed and resolution becomes the primary lever. If not, model capacity (v8s/m) moves to the front of the queue. Either outcome is informative. That's the point of controlling variables.</p>
+  </div>
+</section>
+
+
+<!-- ============ SLIDE: MARKET ============ -->
+<section class="slide">
+  <div class="eyebrow">11 &middot; Market Opportunity</div>
+  <h2>This isn't just coursework, it's a real market</h2>
+  <p class="sub">Automated defect detection sits at the center of a fast-growing drone inspection industry, with proven Israeli players already funded in the adjacent space.</p>
+  <div class="two-col">
+    <div class="card clickable" data-modal="market" tabindex="0" role="button">
+      <h3>Market sizing</h3>
+      <div class="funnel">
+        <div class="frow"><span class="fl">TAM</span><div class="fbar" style="width:100%;background:var(--gt)">Drone inspection &amp; monitoring: ~$18.4B (2026) &rarr; ~$36.9B (2030)</div></div>
+        <div class="frow"><span class="fl">SAM</span><div class="fbar" style="width:62%;background:var(--amber)">Construction &amp; infrastructure: largest segment</div></div>
+        <div class="frow"><span class="fl">SOM</span><div class="fbar" style="width:30%;background:var(--blue)">Facade defect analytics (existing buildings)</div></div>
+      </div>
+      <p style="margin-top:12px">Growth ~19% CAGR, driven by exactly what we built: <b>AI-automated defect detection</b> replacing manual review of drone footage. Construction errors inflate US building costs by an estimated <b class="warn">$273B per year</b>.</p>
+      <span class="hint">details +</span>
+    </div>
+    <div class="card">
+      <h3>Competitive landscape</h3>
+      <table>
+        <tr><th>Player</th><th>Focus</th><th class="n">Raised</th></tr>
+        <tr class="hl"><td>SiteAware (IL)</td><td>Drone digital-twin verification of new construction vs. plans</td><td class="n">$30M+</td></tr>
+        <tr><td>Buildots (IL)</td><td>Interior construction progress via helmet cameras</td><td class="n">Series C</td></tr>
+        <tr><td>OpenSpace (US)</td><td>360&deg; site capture and documentation</td><td class="n">Series D</td></tr>
+        <tr><td>DroneDeploy (US)</td><td>General drone mapping platform</td><td class="n">Series F</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="grid g2" style="margin-top:18px">
+    <div class="bbox"><span class="c"></span><span class="tag">case study &middot; siteaware</span>
+      <p style="font-size:13.5px;line-height:1.65;color:#c7d0d9">Founded 2015 (Tel Aviv + Houston), backed by Vertex Ventures Israel and Bosch VC. Uses drone scans + AI anomaly detection to build a digital twin and verify fieldwork against approved plans, serving 30+ top US general contractors. Proof that <b>drones + AI defect analytics is a venture-fundable category</b>.</p>
+    </div>
+    <div class="bbox red"><span class="c"></span><span class="tag">our wedge</span>
+      <p style="font-size:13.5px;line-height:1.65;color:#c7d0d9">SiteAware and Buildots verify <i>new construction</i>. The MBDD2025 model targets the far larger <b>existing building stock</b>: aging facades, municipal safety audits, insurance surveys. At 59 img/s on a free-tier GPU, per-scan compute cost is near zero, so the moat is data and workflow, not hardware.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SLIDE 11: CONCLUSIONS ============ -->
+<section class="slide">
+  <div class="eyebrow">12 &middot; Conclusions</div>
+  <h2>Key takeaways</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3 style="color:var(--gt)">What worked</h3>
+      <ul>
+        <li>Transfer learning from COCO reached paper-level performance (mAP50 0.88 test) with a 3M-param model</li>
+        <li>Gate-driven pipeline caught data issues <i>before</i> they cost GPU hours</li>
+        <li>Val/test gap under 0.02: the split and training regime generalize</li>
+        <li>59 img/s inference: deployable on modest hardware</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="color:var(--pred)">What's hard</h3>
+      <ul>
+        <li>Thin, small structures (crack: AP50-95 0.358). Localization, not recognition</li>
+        <li>Missed detections in dense multi-object scenes</li>
+        <li>mAP50 vs mAP50-95 gap (0.88 &rarr; 0.49) shows boxes are found but loosely fitted</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <h3>Future work</h3>
+    <p>Complete the 960px experiment &rarr; per-class delta analysis &middot; sequence-aware splitting (overlapping UAV frames may leak between splits) &middot; YOLOv8s/m capacity study &middot; confidence-threshold optimization for the deployment operating point.</p>
+  </div>
+  <div style="margin:auto auto 0;text-align:center;padding-top:30px">
+    <div class="bbox" style="display:inline-block;padding:18px 46px"><span class="c"></span><span class="tag">end &middot; questions welcome</span>
+      <span style="font-family:var(--disp);font-size:22px;font-weight:600">Thank you</span>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<!-- ============ MODAL ============ -->
+<div class="modal-overlay" id="modal-overlay" aria-hidden="true">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title-el">
+    <span class="mc"></span>
+    <span class="modal-tag" id="modal-tag">breakdown</span>
+    <button class="modal-close" onclick="closeModal()" aria-label="Close">ESC &times;</button>
+    <div class="modal-title" id="modal-title-el"></div>
+    <div class="modal-sub" id="modal-sub"></div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+
+
+
+<div class="hud">
+  <span class="counter"><b id="cur">1</b> / <span id="tot">11</span></span>
+  <span id="slide-name" style="letter-spacing:.06em">TITLE</span>
+  <div class="nav">
+    <button onclick="go(-1)" aria-label="Previous slide">&larr; Prev</button>
+    <button onclick="go(1)" aria-label="Next slide">Next &rarr;</button>
+  </div>
+</div>
+
+<script>
+const slides=[...document.querySelectorAll('.slide')];
+const names=['TITLE','THE TEAM','AGENDA','PROBLEM & DATASET','EDA','SPLIT & VALIDATION','PIPELINE','CODE ARCHITECTURE','TRAINING','RESULTS','PER-CLASS','ERROR ANALYSIS','EXPERIMENT','MARKET','CONCLUSIONS'];
+let idx=0;
+document.getElementById('tot').textContent=slides.length;
+
+function render(){
+  slides.forEach((s,i)=>s.classList.toggle('active',i===idx));
+  document.getElementById('cur').textContent=idx+1;
+  document.getElementById('slide-name').textContent=names[idx]||'';
+  document.getElementById('prog').style.width=((idx+1)/slides.length*100)+'%';
+  requestAnimationFrame(()=>{
+    slides[idx].querySelectorAll('.bar-fill').forEach(b=>{
+      b.style.width='0';
+      requestAnimationFrame(()=>setTimeout(()=>b.style.width=b.dataset.w+'%',60));
+    });
+    slides[idx].querySelectorAll('[data-count]').forEach(el=>{
+      const target=+el.dataset.count,dur=800,t0=performance.now();
+      function tick(t){
+        const p=Math.min(1,(t-t0)/dur);
+        el.textContent=Math.round(target*(1-Math.pow(1-p,3))).toLocaleString();
+        if(p<1)requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    });
+  });
+}
+function go(d){idx=Math.max(0,Math.min(slides.length-1,idx+d));render();}
+function goTo(n){idx=Math.max(0,Math.min(slides.length-1,n));render();}
+document.querySelectorAll('.toc-item').forEach(el=>{
+  el.addEventListener('click',()=>goTo(+el.dataset.goto));
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();goTo(+el.dataset.goto);}});
+});
+document.addEventListener('keydown',e=>{
+  if(modalOpen){
+    if(e.key==='Escape'){e.preventDefault();closeModal();}
+    return;
+  }
+  if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();go(1);}
+  if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();go(-1);}
+  if(e.key==='Home'){idx=0;render();}
+  if(e.key==='End'){idx=slides.length-1;render();}
+});
+
+
+/* ---------- metric toggle (slide 7) ---------- */
+let currentSplit='test';
+const METRICS={
+  test:{p:'0.882',r:'0.820',m50:'0.882',m95:'0.489',tag:'test split'},
+  val:{p:'0.869',r:'0.806',m50:'0.864',m95:'0.472',tag:'val split'},
+  paper:{p:'0.858',r:'0.808',m50:'0.867',m95:'0.486',tag:'paper (val)'}
+};
+function showMetrics(k,btn){
+  currentSplit=k;
+  const m=METRICS[k];
+  document.getElementById('m-p').textContent=m.p;
+  document.getElementById('m-r').textContent=m.r;
+  document.getElementById('m-50').textContent=m.m50;
+  document.getElementById('m-95').textContent=m.m95;
+  document.getElementById('mt-tag').textContent=m.tag;
+  btn.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+}
+
+/* ---------- per-class detail (slide 8) ---------- */
+const CLASSES={
+  crack:{tag:'crack \u00B7 AP50-95 0.358',title:'Why crack underperforms',body:'Thin, elongated structures (smallest median area, extreme aspect ratios up to 48.9). mAP50 is 0.791, so the model finds cracks, but tight localization at high IoU thresholds fails. Half of background false-positive confusion involves crack.'},
+  abscission:{tag:'abscission \u00B7 AP50-95 0.442',title:'Abscission: many and small',body:'The most frequent class (22,702 objects) but the smallest median footprint (0.74% of frame). Recall is the limiting factor (0.741 on test). 34% background confusion means many instances are simply missed.'},
+  corrosion:{tag:'corrosion \u00B7 AP50-95 0.467',title:'Corrosion: mid-pack',body:'Solid precision (0.883) and strong mAP50 (0.879). Appears in extremely crowded images (up to 84 instances per frame), so dense-scene misses cap the score.'},
+  leakage:{tag:'leakage \u00B7 AP50-95 0.574',title:'Leakage: big and distinctive',body:'Largest median footprint (4.1% of frame) with distinctive staining texture. Best mAP50 of all classes (0.962) and 0.908 recall. Size makes localization forgiving.'},
+  bulge:{tag:'bulge \u00B7 AP50-95 0.601',title:'Bulge: rare but easy',body:'The rarest class (2,018 objects, 3.5%) yet the top performer. Large mean area (12.7% of frame) and a distinctive 3D deformation signature. Evidence that scale and distinctiveness beat raw frequency.'}
+};
+document.querySelectorAll('.rowsel').forEach(row=>{
+  row.style.cursor='pointer';
+  row.addEventListener('click',()=>{
+    const c=CLASSES[row.dataset.k];
+    document.getElementById('cd-tag').textContent=c.tag;
+    document.getElementById('cd-title').textContent=c.title;
+    document.getElementById('cd-body').textContent=c.body;
+  });
+});
+
+/* ---------- modal system ---------- */
+let modalOpen=false;
+const overlay=document.getElementById('modal-overlay');
+
+function perClassTable(metricKey){
+  const D={
+    p:{test:[0.824,0.913,0.857,0.883,0.932],val:[0.827,0.930,0.848,0.851,0.888]},
+    r:{test:[0.708,0.908,0.741,0.813,0.930],val:[0.723,0.925,0.690,0.798,0.894]},
+    m50:{test:[0.791,0.962,0.832,0.879,0.945],val:[0.789,0.960,0.796,0.856,0.921]},
+    m95:{test:[0.358,0.574,0.442,0.467,0.601],val:[0.362,0.566,0.423,0.454,0.554]}
+  };
+  const names=['crack','leakage','abscission','corrosion','bulge'];
+  const split=(currentSplit==='paper')?'test':currentSplit;
+  const vals=D[metricKey][split];
+  const max=Math.max(...vals),min=Math.min(...vals);
+  let rows='';
+  names.forEach((n,i)=>{
+    const cls=vals[i]===max?' class="hl"':(vals[i]===min?' class="bad"':'');
+    rows+='<tr'+cls+'><td>'+n+'</td><td class="n">'+vals[i].toFixed(3)+'</td></tr>';
+  });
+  let note=(currentSplit==='paper')
+    ?'<p class="modal-note">The paper reports aggregate metrics only, so per-class values shown are from our held-out test evaluation.</p>'
+    :'<p class="modal-note">Values from the '+split+' split evaluation of best.pt. Green = strongest class, red = weakest.</p>';
+  return '<table><tr><th>Class</th><th class="n">'+({p:'Precision',r:'Recall',m50:'mAP50',m95:'AP50-95'})[metricKey]+'</th></tr>'+rows+'</table>'+note;
+}
+
+const MODALS={
+  market:{
+    tag:'market \u00B7 sizing',
+    title:'Market Sizing Detail',
+    sub:'Third-party analyst figures, 2026 editions',
+    body:'<table>'+
+      '<tr><th>Layer</th><th>Definition</th><th class="n">Size</th></tr>'+
+      '<tr><td>TAM</td><td>Global drone inspection &amp; monitoring, all verticals</td><td class="n">$18.4B (2026) \u2192 $36.9B (2030), 19% CAGR</td></tr>'+
+      '<tr><td>SAM</td><td>Construction &amp; infrastructure application segment (largest share of TAM)</td><td class="n">Largest segment</td></tr>'+
+      '<tr><td>SOM</td><td>AI facade/defect analytics for the existing building stock</td><td class="n">Early, fragmented</td></tr>'+
+      '</table>'+
+      '<p><b>Demand driver:</b> analysts explicitly name AI-automated defect detection and asset-health assessment as the primary growth engine of the category, which is precisely the capability demonstrated in this project.</p>'+
+      '<p><b>Pain quantified:</b> construction errors are estimated to inflate US building costs by ~$273B/year (SiteAware, PRNewswire). Existing-building maintenance failures add liability, insurance and safety costs on top.</p>'+
+      '<p class="modal-note">Sources: The Business Research Company, Drone Inspection &amp; Monitoring Global Market Report 2026; Polaris Market Research 2024 baseline ($15.5B); SiteAware Series B announcement (PRNewswire, 2022). Analyst estimates vary by scope; figures are directional.</p>'
+  },
+  images:{
+    tag:'dataset \u00B7 images',
+    title:'14,471 UAV Images',
+    sub:'Full inventory, fully paired with XML and YOLO annotations',
+    body:'<table>'+
+      '<tr><th>Resolution</th><th class="n">Images</th><th class="n">Share</th></tr>'+
+      '<tr class="hl"><td>1280 \u00D7 720 (landscape)</td><td class="n">14,102</td><td class="n">97.5%</td></tr>'+
+      '<tr><td>720 \u00D7 1280 (portrait)</td><td class="n">254</td><td class="n">1.8%</td></tr>'+
+      '<tr><td>960 \u00D7 544</td><td class="n">115</td><td class="n">0.8%</td></tr>'+
+      '</table>'+
+      '<p><b>Split assignment (image level, seed 42):</b></p>'+
+      '<div class="mini-split"><div style="width:70%;background:var(--gt)">train 10,129</div><div style="width:20%;background:var(--amber)">val 2,894</div><div style="width:10%;background:var(--blue)">test 1,448</div></div>'+
+      '<table>'+
+      '<tr><td>Images with at least one object</td><td class="n">14,463 (99.94%)</td></tr>'+
+      '<tr><td>Images with zero objects</td><td class="n">8</td></tr>'+
+      '<tr><td>XML annotation files</td><td class="n">14,471 (0 orphans)</td></tr>'+
+      '<tr><td>YOLO TXT label files</td><td class="n">14,471 (0 orphans)</td></tr>'+
+      '</table>'+
+      '<p class="modal-note">Every image stem matched 1:1 to both annotation formats. Zero orphaned files in either direction.</p>'
+  },
+  objects:{
+    tag:'dataset \u00B7 objects',
+    title:'57,613 Annotated Objects',
+    sub:'Per-class distribution and density profile',
+    body:'<table>'+
+      '<tr><th>Class</th><th class="n">Objects</th><th class="n">Share</th></tr>'+
+      '<tr><td>abscission</td><td class="n">22,702</td><td class="n">39.4%</td></tr>'+
+      '<tr><td>crack</td><td class="n">17,044</td><td class="n">29.6%</td></tr>'+
+      '<tr><td>corrosion</td><td class="n">9,207</td><td class="n">16.0%</td></tr>'+
+      '<tr><td>leakage</td><td class="n">6,642</td><td class="n">11.5%</td></tr>'+
+      '<tr class="bad"><td>bulge</td><td class="n">2,018</td><td class="n">3.5%</td></tr>'+
+      '</table>'+
+      '<table>'+
+      '<tr><td>Imbalance ratio (largest / smallest)</td><td class="n warn">11.25\u00D7</td></tr>'+
+      '<tr><td>Average objects per image</td><td class="n">3.98</td></tr>'+
+      '<tr><td>Median objects per image</td><td class="n">2</td></tr>'+
+      '<tr><td>Max objects in a single image</td><td class="n">84 (Hefei13767, all corrosion)</td></tr>'+
+      '<tr><td>Boxes flagged out-of-bounds</td><td class="n warn">116 (0.2%)</td></tr>'+
+      '</table>'+
+      '<p class="modal-note">Object counts verified identical between Pascal VOC XML and YOLO TXT on all 14,471 images.</p>'
+  },
+  classes:{
+    tag:'dataset \u00B7 taxonomy',
+    title:'5 Defect Classes',
+    sub:'Class-ID mapping verified from 12,064 single-class images at 100% agreement',
+    body:'<table>'+
+      '<tr><th>ID</th><th>Class</th><th>Character</th><th class="n">Median area</th></tr>'+
+      '<tr><td>0</td><td>crack</td><td>Thin linear fractures, extreme aspect ratios</td><td class="n">1.15%</td></tr>'+
+      '<tr><td>1</td><td>leakage</td><td>Water staining, largest typical footprint</td><td class="n">4.10%</td></tr>'+
+      '<tr><td>2</td><td>abscission</td><td>Surface detachment, most frequent + smallest</td><td class="n">0.74%</td></tr>'+
+      '<tr><td>3</td><td>corrosion</td><td>Rust patches, appears in dense clusters</td><td class="n">0.89%</td></tr>'+
+      '<tr><td>4</td><td>bulge</td><td>3D deformation, rarest but largest mean area</td><td class="n">0.89%</td></tr>'+
+      '</table>'+
+      '<p><b>Most common per-image combinations:</b> crack only (30.1%), abscission only (23.1%), leakage only (13.5%), corrosion only (11.5%), abscission + crack (6.4%).</p>'+
+      '<p class="modal-note">Only 16.6% of images mix classes. Co-occurrence is dominated by abscission + crack (1,332 images).</p>'
+  },
+  resolution:{
+    tag:'dataset \u00B7 resolution',
+    title:'Resolution Profile',
+    sub:'Why input size matters for this dataset',
+    body:'<table>'+
+      '<tr><th>Source resolution</th><th class="n">Images</th></tr>'+
+      '<tr class="hl"><td>1280 \u00D7 720</td><td class="n">14,102</td></tr>'+
+      '<tr><td>720 \u00D7 1280</td><td class="n">254</td></tr>'+
+      '<tr><td>960 \u00D7 544</td><td class="n">115</td></tr>'+
+      '</table>'+
+      '<p>At the baseline training size of <b>imgsz 640</b>, a 1280\u00D7720 frame is downscaled by roughly 2\u00D7 on the long edge. A crack that is 3 pixels wide in the source becomes ~1.5 pixels before the backbone sees it.</p>'+
+      '<p>This is the direct motivation for the controlled <b>imgsz 960</b> experiment: recover fine detail for the small-object classes without changing anything else.</p>'+
+      '<p class="modal-note">97.5% of the dataset shares one resolution, so a single input-size policy applies almost uniformly.</p>'
+  },
+  density:{
+    tag:'eda \u00B7 density',
+    title:'Scene Complexity Breakdown',
+    sub:'Objects per image, grouped',
+    body:'<table>'+
+      '<tr><th>Group</th><th>Definition</th><th class="n">Images</th><th class="n">Share</th></tr>'+
+      '<tr><td>dense</td><td>&gt;3 objects (mean 8.2)</td><td class="n">4,974</td><td class="n">34.4%</td></tr>'+
+      '<tr><td>moderate</td><td>2\u20133 objects</td><td class="n">5,408</td><td class="n">37.4%</td></tr>'+
+      '<tr><td>simple</td><td>exactly 1 object</td><td class="n">4,081</td><td class="n">28.2%</td></tr>'+
+      '<tr><td>zero</td><td>no objects</td><td class="n">8</td><td class="n">0.06%</td></tr>'+
+      '</table>'+
+      '<p>71.7% of images are multi-object, but only 16.6% are multi-class. Buildings tend to exhibit repeated instances of the same defect (e.g. corrosion along a rail) rather than mixed defect types.</p>'+
+      '<p class="modal-note">The most crowded image (Hefei13767, 84 corrosion instances) was verified to sit entirely in the train split.</p>'
+  },
+  scale:{
+    tag:'eda \u00B7 scale',
+    title:'Object Size Distribution',
+    sub:'bbox area as fraction of full frame',
+    body:'<table>'+
+      '<tr><th>Statistic</th><th class="n">Area ratio</th></tr>'+
+      '<tr><td>25th percentile</td><td class="n">0.38%</td></tr>'+
+      '<tr><td>Median</td><td class="n warn">1.15%</td></tr>'+
+      '<tr><td>75th percentile</td><td class="n">3.34%</td></tr>'+
+      '<tr><td>Mean</td><td class="n">3.28%</td></tr>'+
+      '</table>'+
+      '<p><b>Mean area by class (largest to smallest):</b> bulge 12.7%, leakage 5.8%, abscission 2.8%, corrosion 2.6%, crack 2.2%.</p>'+
+      '<p>Aspect ratios reach <b>48.9</b> for the most elongated boxes (thin horizontal cracks). Standard square anchors and IoU-based matching are both stressed by these shapes.</p>'+
+      '<p class="modal-note">Size terciles (small / medium / large) each contain ~19,200 objects by design, with the small-tercile median at just 0.22% of frame area.</p>'
+  },
+  'm-precision':{tag:'metric \u00B7 precision',title:'Precision by Class',sub:'Of the boxes the model predicts, how many are correct',dynamic:'p'},
+  'm-recall':{tag:'metric \u00B7 recall',title:'Recall by Class',sub:'Of the real defects, how many the model finds',dynamic:'r'},
+  'm-map50':{tag:'metric \u00B7 mAP50',title:'mAP50 by Class',sub:'Detection quality at IoU \u2265 0.5 (lenient localization)',dynamic:'m50'},
+  'm-map95':{tag:'metric \u00B7 mAP50-95',title:'AP50-95 by Class',sub:'Averaged over IoU 0.5 to 0.95 (strict localization)',dynamic:'m95'},
+  inference:{
+    tag:'benchmark \u00B7 latency',
+    title:'Inference Speed Benchmark',
+    sub:'100 test images, 5 warm-up iterations, CUDA-synchronized timing on Tesla T4',
+    body:'<table>'+
+      '<tr><th>Statistic</th><th class="n">Value</th></tr>'+
+      '<tr><td>Mean latency</td><td class="n pos">16.93 ms</td></tr>'+
+      '<tr><td>Median latency</td><td class="n">17.01 ms</td></tr>'+
+      '<tr><td>Standard deviation</td><td class="n">3.29 ms</td></tr>'+
+      '<tr class="hl"><td>Throughput</td><td class="n">59.1 img/s</td></tr>'+
+      '</table>'+
+      '<p>At ~59 fps on a free-tier T4, the nano model comfortably exceeds typical UAV video frame rates (24\u201330 fps), leaving headroom for tracking or higher resolution.</p>'+
+      '<p class="modal-note">Hardware-dependent figures. Recorded as the reference point for comparing the imgsz 960 experiment and larger backbones.</p>'
+  }
+};
+
+function openModal(key){
+  const m=MODALS[key];
+  if(!m)return;
+  document.getElementById('modal-tag').textContent=m.tag;
+  document.getElementById('modal-title-el').textContent=m.title;
+  document.getElementById('modal-sub').textContent=m.sub;
+  document.getElementById('modal-body').innerHTML=m.dynamic?perClassTable(m.dynamic):m.body;
+  overlay.classList.add('open');
+  overlay.setAttribute('aria-hidden','false');
+  modalOpen=true;
+}
+function closeModal(){
+  overlay.classList.remove('open');
+  overlay.setAttribute('aria-hidden','true');
+  modalOpen=false;
+}
+overlay.addEventListener('click',e=>{if(e.target===overlay)closeModal();});
+document.querySelectorAll('.clickable').forEach(el=>{
+  el.addEventListener('click',()=>openModal(el.dataset.modal));
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openModal(el.dataset.modal);}});
+});
+
+render();
+</script>
+</body>
+</html>
