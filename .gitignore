@@ -10,6 +10,9 @@ data/
 *.doc
 *.docx
 
+# Allow PDF article
+!MBDD2025_report.pdf
+
 # Notebook cache
 .ipynb_checkpoints/
 
