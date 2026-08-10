@@ -396,6 +396,6 @@ Link: https://www.kaggle.com/datasets/mennamahmoudd/mbdd2025-building-defects
 
 # 🙏 Acknowledgments
 
-This project was completed as part of the **Applied Computer Vision** course.
+Developed as part of the **Applied Computer Vision** curriculum within the Google and Reichman AI Tech School's ML/DL program.
 
 Special thanks to the creators of the **MBDD2025** dataset and to the **Ultralytics YOLO** development team for making state-of-the-art object detection tools publicly available.
