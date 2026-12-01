@@ -1,4 +1,4 @@
-Trained YOLOv8n checkpoints: Download the 640×640 and 960×960 models. The ZIP contains best_640.pt (baseline) and best_960.pt (higher-resolution experiment).
+**Trained YOLOv8n checkpoints:** [Download the 640×640 and 960×960 models](https://github.com/Ouriel91/mbdd2025-building-defect-detection/issues/1#issuecomment-7310048349). The ZIP contains `best_640.pt` (baseline) and `best_960.pt` (higher-resolution experiment).
 
 
 # 🏗️ Building Defect Detection using YOLOv8
